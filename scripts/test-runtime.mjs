@@ -21,7 +21,7 @@ const root = path.resolve(__dirname, '..');
 const tmp = await mkdtemp(path.join(tmpdir(), 'langide-test-'));
 
 await build({
-  entryPoints: ['runtime', 'examples', 'translator', 'codegen'].map(f => path.join(root, 'src', f + '.ts')),
+  entryPoints: ['runtime', 'examples', 'translator', 'codegen', 'phrases', 'highlight', 'diagram', 'keywords'].map(f => path.join(root, 'src', f + '.ts')),
   bundle: true,
   format: 'esm',
   platform: 'node',
@@ -313,7 +313,7 @@ done`,
   number score is 1
   show scroe
 done`,
-    error: "Unknown variable 'scroe' — did you mean 'score'?",
+    error: "Unknown variable 'scroe' — Did you mean 'score'?",
     line: 3,
   },
   {
@@ -356,7 +356,7 @@ done`,
     src: `task main does
   shwo quotes hi ends quote
 done`,
-    error: "did you mean 'show'?",
+    error: "Did you mean 'show'?",
     line: 2,
   },
   {
@@ -398,8 +398,72 @@ done`,
   },
 ];
 
+cases.push(
+  { name: 'and-also-stops-early', src: `task main does
+  number x is 0
+  if x not equals 0 and also 10 divided by x greater than 1 then
+    show "big"
+  otherwise
+    show "fine"
+  done
+done`, expect: 'fine' },
+  { name: 'repeat-a-sum', src: `task main does
+  number n is 2
+  repeat (n plus 1) times do
+    show n
+  done
+done`, expect: '2\n2\n2' },
+  { name: 'err-arithmetic-with-text', src: 'task main does\n  show "abc" minus 1\ndone', error: 'the text "abc"', line: 2 },
+  { name: 'err-two-points', src: 'task main does\n  show 1.2.3\ndone', error: "'1.2.3' isn't a number", line: 2 },
+  { name: 'full-stop-after-number', src: 'task main does\n  show 5.\ndone', expect: '5' },
+  { name: 'text-order', src: 'task main does\n  show "ant" less than "bee"\ndone', expect: 'true' },
+  { name: 'seconds-is-still-a-name', src: 'task main does\n  number seconds is 5\n  show seconds\ndone', expect: '5' },
+  { name: 'err-ask-undeclared', src: 'task main does\n  ask for age\ndone', error: "no variable called 'age'", line: 2 },
+);
+
 let passed = 0;
 let failed = 0;
+const check = (name, ok, detail = '') => {
+  console.log((ok ? 'OK  ' : 'X   ') + name + (ok ? '' : '\n    ' + detail));
+  if (ok) passed++; else failed++;
+};
+
+// Asking and waiting: the run stops, and running it again with the answer
+// carries on from there
+{
+  const src = `task main does
+  number a is 0
+  talking who
+  truth ok
+  show random number
+  ask for a
+  wait for 2 seconds
+  ask for who
+  read number into ok
+  show who plus " " plus a times 2
+  show ok
+done`;
+  const opts = { seed: 9, answers: [], waitsDone: 0 };
+  let r = runProgram(src, opts);
+  const dice = r.output;
+  check('ask: stops for a number', r.pause?.kind === 'ask' && r.pause.name === 'a' && r.pause.wants === 'a number' && r.line === 6, JSON.stringify(r));
+  opts.answers.push('21');
+  r = runProgram(src, opts);
+  check('wait: stops for the clock', r.pause?.kind === 'wait' && r.pause.seconds === 2, JSON.stringify(r));
+  opts.waitsDone = 1;
+  r = runProgram(src, opts);
+  check('ask: text next', r.pause?.wants === 'text', JSON.stringify(r));
+  opts.answers.push('Jo', 'yes');
+  r = runProgram(src, opts);
+  check('ask: finishes with the answers', !r.pause && r.output === dice + '> 21\n> Jo\n> yes\nJo 42\ntrue\n', JSON.stringify(r));
+  check('random: same seed, same number', dice === runProgram(src, { seed: 9 }).output && dice !== runProgram(src, { seed: 10 }).output);
+  const cleared = runProgram('task main does\n  show 1\n  clear screen\n  show 2\ndone');
+  check('clear screen', cleared.output === '2\n', cleared.output);
+  for (const target of ['c', 'python', 'javascript']) {
+    const code = generate(parseProgram(src), target);
+    check('ask/wait/random in ' + target, { c: /scanf\("%d", &a\);[\s\S]*usleep[\s\S]*who = lang_read_line/, python: /a = int\(input\(\)\)[\s\S]*time\.sleep\(2\)[\s\S]*who = input\(\)/, javascript: /a = parseInt\(prompt\(\), 10\)[\s\S]*who = prompt\(\)/ }[target].test(code), code);
+  }
+}
 for (const c of cases) {
   const result = runProgram(c.src);
   const actual = (result.output || '').trimEnd();
@@ -436,7 +500,30 @@ for (const ex of EXAMPLES) {
   }
 }
 
-// The debug view's C translation
+// ─── Phrases, colouring, diagrams ─────────────────────────────────
+{
+  const load = (f) => import(pathToFileURL(path.join(tmp, f + '.js')).href);
+  const { applyPhrases } = await load('phrases');
+  const { highlight, insideTextOrNote } = await load('highlight');
+  const { parseSentence, explainLine } = await load('diagram');
+  const { KEYWORDS } = await load('keywords');
+  const say = (customSyntax, equivalentSyntax) => ({ customSyntax, equivalentSyntax });
+  const swap = (src, ...m) => applyPhrases(src, m);
+  check('phrase: whole words', swap('hi\nthis hi', say('hi', 'show 1')) === 'show 1\nthis show 1');
+  check('phrase: not inside text or notes', swap('hi "hi" quotes hi ends quote note: hi\nhi', say('hi', 'x')) === 'x "hi" quotes hi ends quote note: hi\nx');
+  check('phrase: NAME and VALUE', swap('  let age = 3 plus "a = b"\nlet 3', say('let NAME = VALUE', 'number NAME is VALUE')) === '  number age is 3 plus "a = b"\nlet 3');
+  check('phrase: NAME twice does not break the run', swap('a', say('NAME NAME', 'x')) === 'a');
+  for (const ex of EXAMPLES) check('colour: ' + ex.name, highlight(ex.code).map(p => p.text).join('') === ex.code);
+  check('colour: unfinished text', insideTextOrNote('show "wh') && insideTextOrNote('show quotes wh') && insideTextOrNote('note: do') && !insideTextOrNote('show "a" pl') && !insideTextOrNote('show quotes a ends quote '));
+  const undrawn = EXAMPLES.flatMap(e => e.code.split('\n')).filter(l => l.trim() && !/^\s*(done|otherwise|note:.*)$/.test(l) && !parseSentence(l));
+  check('diagram: every example line', undrawn.length === 0, undrawn.join('\n'));
+  const s = parseSentence('  if age greater than 18 and also ok equals yes then');
+  check('diagram: a condition', s.clauses.length === 2 && s.joins[0] === 'and' && s.clauses[0].subject.text === 'age' && s.clauses[0].complement.text === 'greater' && s.clauses[1].verb.text === 'equals', JSON.stringify(s));
+  check('diagram: not a sentence', parseSentence('blah blah') === null && /full stop/.test(explainLine('done')));
+  check('keywords are unique', new Set(KEYWORDS.map(k => k.phrase)).size === KEYWORDS.length);
+}
+
+// The rough C translation shown while a program doesn't parse
 const translations = [
   ['repeat for i from 0 to n do', 'for (int i = 0; i < n; i = i + 1) {'],
   ['count from 1 to 5 do', 'for (int _c = 1; _c < 5; _c = _c + 1) {'],
@@ -476,7 +563,7 @@ done`,
 
 int main(void) {
     int x = 2 + 3 * 4;
-    float half = 7 / 2;
+    float half = (double)7 / 2;
     bool ok = x > 10 && half < 4;
     printf("%d\\n", x);
     printf("%g\\n", half);
@@ -570,31 +657,79 @@ for (const c of codegenCases) {
 
 // Every example, translated and actually run, prints what the
 // interpreter prints. Python and C are skipped when the tool is missing.
-const have = (cmd) => spawnSync('which', [cmd]).status === 0;
+const first = (cmds) => cmds.find(c => spawnSync(c, ['--version']).status === 0);
+const PYTHON = first(['python3', 'python']);
+const CC = first(['cc', 'gcc', 'clang']);
 const runners = {
   javascript: (code) => {
     const lines = [];
     vm.runInNewContext(code, { console: { log: (v) => lines.push(String(v)) }, Math });
     return lines.join('\n');
   },
-  python: have('python3') ? (code) => {
-    const r = spawnSync('python3', ['-I', '-'], { input: code, encoding: 'utf8' });
+  python: PYTHON ? (code) => {
+    const r = spawnSync(PYTHON, ['-I', '-'], { input: code, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(r.stderr.trim());
-    return r.stdout.trimEnd();
+    return r.stdout.replace(/\r\n/g, '\n').trimEnd();
   } : null,
-  c: have('cc') ? (code, name) => {
+  c: CC ? (code, name) => {
     const src = path.join(tmp, name + '.c');
     const bin = path.join(tmp, name);
     writeFileSync(src, code);
-    const cc = spawnSync('cc', ['-o', bin, src, '-lm'], { encoding: 'utf8' });
+    const cc = spawnSync(CC, ['-o', bin, src, '-lm'], { encoding: 'utf8' });
     if (cc.status !== 0) throw new Error(cc.stderr.trim());
-    return spawnSync(bin, [], { encoding: 'utf8' }).stdout.trimEnd();
+    return spawnSync(bin, [], { encoding: 'utf8' }).stdout.replace(/\r\n/g, '\n').trimEnd();
   } : null,
 };
 
+// Programs the examples don't cover, run in all three languages
+const RUN_TOO = [
+  { name: 'text joined to numbers', code: `task main does
+  talking who is "Ada"
+  number age is 36
+  show who plus " is " plus age
+  talking line is "100% " plus who
+  show line
+  if who equals "Ada" then
+    show "same"
+  done
+done` },
+  { name: 'whole numbers divide to fractions', code: `task main does
+  number a is 7
+  show a divided by 2
+  number half is a divided by 2
+  show half
+done` },
+  { name: 'names the target already uses', code: `task double taking number int gives number does
+  give back int times 2
+done
+task main does
+  number class is 4
+  number range is 5
+  show call double with class plus range
+done` },
+  { name: 'a function changes a global', code: `number total is 0
+task add taking number n does
+  make total be total plus n
+done
+task main does
+  call add with 4
+  call add with 5
+  show total
+done` },
+  { name: 'rounding a half', code: `task main does
+  show rounded 2.5
+done` },
+  { name: 'remember takes the type of its value', code: `task main does
+  remember pi as 3.5
+  remember who as "Jo"
+  show pi
+  show who
+done` },
+];
+
 for (const [target, runIt] of Object.entries(runners)) {
   if (!runIt) { console.log(`--  ${target}: tool not installed, skipped`); continue; }
-  for (const ex of EXAMPLES) {
+  for (const ex of [...EXAMPLES.filter(e => !e.interactive), ...RUN_TOO]) {
     const want = runProgram(ex.code).output.trimEnd();
     const code = generate(parseProgram(ex.code), target);
     let got;

@@ -39,6 +39,14 @@ export const KEYWORDS: Keyword[] = [
   { phrase: 'quotes',             hint: 'starts text, ends with: ends quote' },
   { phrase: 'ends quote',         hint: 'closes text started by quotes' },
 
+  // Input and time
+  { phrase: 'ask for',            hint: 'type a value while the program runs: ask for x' },
+  { phrase: 'read number into',   hint: 'same as ask for' },
+  { phrase: 'wait for',           hint: 'pause: wait for 2 seconds' },
+  { phrase: 'clear screen',       hint: 'empty the output' },
+  { phrase: 'random number',      hint: 'random number modulo 6 plus 1 rolls a die' },
+  { phrase: 'seed random with',   hint: 'the same number gives the same run' },
+
   // Conditions
   { phrase: 'if',                 hint: 'if COND then … done' },
   { phrase: 'then',               hint: 'after an if condition' },

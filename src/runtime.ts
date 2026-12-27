@@ -26,12 +26,18 @@
 //                         to the power of, maximum of A and B, …
 //   • literals:          yes / no, -5, 3.14, "text" or quotes … ends quote
 //   • loop control:      stop loop, skip to next, skip ahead
+//   • input and time:    ask for x, read number into x, wait for 2 seconds,
+//                         clear screen, random number, seed random with 7
 //   • exit:              stop everything, exit program, quit
 //
 // `number` variables hold whole numbers like a C int, so `number half is
-// 7 divided by 2` stores 3. Out of scope: input, sleep and arrays — for
-// those the UI points at the desktop macOS build. Errors carry the line
-// they happened on so the editor can jump there.
+// 7 divided by 2` stores 3. Errors carry the line they happened on so the
+// editor can jump there. Arrays are left to the desktop build.
+//
+// `ask for` and `wait for` can't block a worker, so the run stops there and
+// reports what it is waiting for. The page answers and runs the program again
+// from the top with the answers so far; with a fixed random seed it retraces
+// the same steps, so to the reader it simply carries on.
 
 type Value = number | string | boolean;
 
@@ -79,12 +85,20 @@ const KEYWORDS = new Set([
   'maximum_of', 'minimum_of', 'bigger_of', 'smaller_of',
   // Infix exponent
   'to_the_power_of',
+  'ask_for', 'read_number_into', 'wait_for', 'clear_screen',
+  'random_number', 'seed_random_with',
 ]);
 
 // Order matters — longer phrases win. Anything in this list is detected
 // in the lexer and collapsed into a single token.
 const MULTI_WORD: [string, string][] = [
   // Math (longest first to beat shorter prefixes)
+  ['seed random with',           'seed_random_with'],
+  ['read number into',           'read_number_into'],
+  ['random number',              'random_number'],
+  ['clear screen',               'clear_screen'],
+  ['wait for',                   'wait_for'],
+  ['ask for',                    'ask_for'],
   ['greater than or equal to',   'greater_than_or_equal_to'],
   ['less than or equal to',      'less_than_or_equal_to'],
   ['is not equal to',            'is_not_equal_to'],
@@ -205,6 +219,8 @@ class Lexer {
         while (this.pos < this.src.length && /[0-9.]/.test(this.src[this.pos])) {
           n += this.src[this.pos++];
         }
+        n = n.replace(/\.$/, ''); // a full stop ending the sentence
+        if (n.split('.').length > 2) throw new RuntimeErr(`'${n}' isn't a number`, this.line);
         tokens.push({ kind: 'NUMBER', value: n, line: this.line });
         continue;
       }
@@ -292,6 +308,10 @@ export type StmtBody =
   | { kind: 'break' }
   | { kind: 'continue' }
   | { kind: 'exit' }
+  | { kind: 'ask'; name: string }
+  | { kind: 'wait'; seconds: Expr }
+  | { kind: 'clear' }
+  | { kind: 'seed'; value: Expr | null }
   | { kind: 'exprStmt'; expr: Expr };
 
 // Every statement remembers its source line for error messages
@@ -322,6 +342,15 @@ export interface Program {
 // ─────────────────────────────────────────────────────────────────────
 // Parser
 // ─────────────────────────────────────────────────────────────────────
+
+// `remember` doesn't name a type, so it takes the one its value shows
+function literalType(e: Expr): string {
+  if (e.kind === 'str') return 'string';
+  if (e.kind === 'bool') return 'bool';
+  if (e.kind === 'num') return Number.isInteger(e.value) ? 'int' : 'double';
+  if (e.kind === 'binary' && e.op === '+' && (literalType(e.left) === 'string' || literalType(e.right) === 'string')) return 'string';
+  return 'int';
+}
 
 class Parser {
   private tokens: Token[];
@@ -433,7 +462,7 @@ class Parser {
       const name = this.expectIdent();
       this.matchKw('as');
       const init = this.parseExpression();
-      return { kind: 'varDecl', type: 'int', name, init };
+      return { kind: 'varDecl', type: literalType(init), name, init };
     }
 
     if (this.matchKw('make')) {
@@ -499,6 +528,8 @@ class Parser {
       } else if (countTok.kind === 'IDENT') {
         this.advance();
         count = { kind: 'ident', name: countTok.value };
+      } else if (countTok.kind === 'LPAREN') {
+        count = this.parsePrimary();
       } else {
         throw new RuntimeErr(`'repeat' needs while, until, for, or a count like 'repeat 5 times do'`, countTok.line);
       }
@@ -541,6 +572,22 @@ class Parser {
       return { kind: 'exit' };
     }
 
+    if (this.matchKw('ask_for') || this.matchKw('read_number_into')) {
+      return { kind: 'ask', name: this.expectIdent() };
+    }
+    if (this.matchKw('wait_for')) {
+      const seconds = this.parseExpression();
+      // Not a reserved word: plenty of programs call a variable `seconds`
+      if (this.peek().kind === 'IDENT' && /^seconds?$/i.test(this.peek().value)) this.advance();
+      return { kind: 'wait', seconds };
+    }
+    if (this.matchKw('clear_screen')) return { kind: 'clear' };
+    if (this.matchKw('seed_random_with')) {
+      const now = this.peek().value.toLowerCase() === 'current' && this.tokens[this.pos + 1].value.toLowerCase() === 'time';
+      if (now) { this.advance(); this.advance(); }
+      return { kind: 'seed', value: now ? null : this.parseExpression() };
+    }
+
     // `x is 5` / `x be 5` — the C habit of assigning without `make`
     const t = this.peek();
     const next = this.tokens[this.pos + 1];
@@ -555,7 +602,7 @@ class Parser {
 
     if (t.kind === 'IDENT') {
       const guess = closest(t.value, STATEMENT_WORDS);
-      const hint = guess ? ` — did you mean '${guess}'?` : '';
+      const hint = guess ? `. Did you mean '${guess}'?` : '';
       throw new RuntimeErr(`'${t.value}' isn't a command I know${hint}`, t.line);
     }
     throw new RuntimeErr(`a line can't start with ${this.describe(t)}`, t.line);
@@ -760,13 +807,14 @@ class Parser {
       this.advance();
       const inner = this.parseExpression();
       if (this.peek().kind !== 'RPAREN') {
-        throw new RuntimeErr(`missing ')' — found ${this.describe(this.peek())} instead`, t.line);
+        throw new RuntimeErr(`missing ')', found ${this.describe(this.peek())} instead`, t.line);
       }
       this.advance();
       return inner;
     }
     if (t.kind === 'KW' && t.value === 'yes')  { this.advance(); return { kind: 'bool', value: true }; }
     if (t.kind === 'KW' && t.value === 'no')   { this.advance(); return { kind: 'bool', value: false }; }
+    if (this.matchKw('random_number')) return { kind: 'call', name: '__builtin_random', args: [] };
 
     // Prefix-style math builtins: `square root of X`, `absolute value of X`,
     // `sine of X`, `cosine of X`, `tangent of X`, `logarithm of X`,
@@ -879,6 +927,7 @@ class RuntimeErr extends Error {
 class BreakSignal {}
 class ContinueSignal {}
 class ExitSignal {}
+class PauseSignal { constructor(public pause: Pause) {} }
 class ReturnSignal { constructor(public value: Value | null) {} }
 
 const MAX_CALL_DEPTH = 500;
@@ -889,7 +938,7 @@ const STATEMENT_WORDS = [
   'show', 'say', 'display', 'print', 'tell me', 'make', 'remember',
   'increase', 'decrease', 'if', 'otherwise', 'repeat', 'count from',
   'loop forever', 'keep going while', 'give back', 'call', 'stop loop',
-  'skip to next', 'quit', 'number', 'decimal', 'truth', 'talking', 'done',
+  'skip to next', 'quit', 'ask for', 'wait for', 'clear screen', 'number', 'decimal', 'truth', 'talking', 'done',
 ];
 
 // The candidate within two edits of `word`, if there is one
@@ -928,7 +977,7 @@ class Environment {
     const v = this.lookup(name);
     if (v) return v.value;
     const guess = closest(name, this.names());
-    const hint = guess ? ` — did you mean '${guess}'?` : ` — declare it first, e.g. 'number ${name} is 0'`;
+    const hint = guess ? `. Did you mean '${guess}'?` : `. Declare it first, e.g. 'number ${name} is 0'`;
     throw new RuntimeErr(`Unknown variable '${name}'${hint}`);
   }
   set(name: string, value: Value): void {
@@ -937,6 +986,7 @@ class Environment {
     else this.vars.set(name, { value, type: null });
   }
   has(name: string): boolean { return this.lookup(name) !== undefined; }
+  typeOf(name: string): string | null { return this.lookup(name)?.type ?? null; }
   declare(name: string, value: Value, type: string | null): void {
     this.vars.set(name, { value: coerce(value, type, name), type });
   }
@@ -950,7 +1000,7 @@ class Environment {
 function coerce(value: Value, type: string | null, name: string): Value {
   if (type === 'int' || type === 'float' || type === 'double') {
     if (typeof value === 'string') {
-      throw new RuntimeErr(`'${name}' holds numbers, so it can't store text — use 'talking ${name}' for text`);
+      throw new RuntimeErr(`'${name}' holds numbers, so it can't store text. Use 'talking ${name}' for text`);
     }
     const n = typeof value === 'boolean' ? (value ? 1 : 0) : value;
     return type === 'int' ? Math.trunc(n) : n;
@@ -971,8 +1021,16 @@ class Interpreter {
   private onOutput: ((text: string) => void) | undefined;
   private flushed = 0;      // how many output lines have been sent so far
   private lastFlush = 0;
+  private onClear: (() => void) | undefined;
+  private answers: string[];
+  private waitsLeft: number;
+  private random: () => number;
 
   constructor(opts: RunOptions = {}) {
+    this.onClear = opts.onClear;
+    this.answers = [...(opts.answers ?? [])];
+    this.waitsLeft = opts.waitsDone ?? 0;
+    this.random = seededRandom(opts.seed ?? 1);
     this.stepLimit = opts.stepLimit ?? 2_000_000;
     this.deadline = opts.timeLimitMs ? Date.now() + opts.timeLimitMs : Infinity;
     this.onOutput = opts.onOutput;
@@ -992,7 +1050,7 @@ class Interpreter {
     }
     const main = this.functions.get('main');
     if (!main && program.statements.length === 0) {
-      throw new RuntimeErr("nothing to run — put your program inside 'task main does … done'", 1);
+      throw new RuntimeErr("nothing to run. Put your program inside 'task main does … done'", 1);
     }
     try {
       // Top-level statements (globals) run first, then main()
@@ -1099,8 +1157,36 @@ class Interpreter {
       case 'break': throw new BreakSignal();
       case 'continue': throw new ContinueSignal();
       case 'exit': throw new ExitSignal();
+      case 'ask': return this.ask(stmt.name, env);
+      case 'wait': {
+        const s = this.evalExpr(stmt.seconds, env);
+        if (typeof s !== 'number') throw new RuntimeErr("'wait for' needs a number of seconds");
+        if (this.waitsLeft > 0) { this.waitsLeft--; return; }
+        throw new PauseSignal({ kind: 'wait', seconds: Math.min(Math.max(s, 0), 3600) });
+      }
+      case 'clear':
+        this.output = [];
+        this.flushed = 0;
+        this.onClear?.();
+        return;
+      case 'seed': {
+        const v = stmt.value ? this.evalExpr(stmt.value, env) : null;
+        if (v !== null) this.random = seededRandom(this.number(v));
+        return;
+      }
       case 'exprStmt': this.evalExpr(stmt.expr, env); return;
     }
+  }
+
+  private ask(name: string, env: Environment): void {
+    if (!env.has(name)) throw new RuntimeErr(`there's no variable called '${name}' to put the answer in. Add 'number ${name} is 0' above`);
+    const type = env.typeOf(name);
+    if (this.answers.length === 0) {
+      throw new PauseSignal({ kind: 'ask', name, wants: type === 'string' ? 'text' : type === 'bool' ? 'yes or no' : 'a number' });
+    }
+    const text = this.answers.shift()!;
+    this.output.push('> ' + text);
+    env.set(name, type === 'string' ? text : type === 'bool' ? /^\s*(y|yes|true|1)\s*$/i.test(text) : Number(text) || 0);
   }
 
   // Runs one pass of a loop body. Returns true when `stop loop` ran.
@@ -1133,27 +1219,36 @@ class Interpreter {
       }
       case 'binary': {
         const l = this.evalExpr(expr.left, env);
+        // The right side only runs when it can still change the answer
+        if (expr.op === '&&') return this.truthy(l) && this.truthy(this.evalExpr(expr.right, env));
+        if (expr.op === '||') return this.truthy(l) || this.truthy(this.evalExpr(expr.right, env));
         const r = this.evalExpr(expr.right, env);
+        if (typeof l === 'string' && typeof r === 'string') {
+          switch (expr.op) {
+            case '<': return l < r;
+            case '>': return l > r;
+            case '<=': return l <= r;
+            case '>=': return l >= r;
+          }
+        }
         switch (expr.op) {
           case '+':
             if (typeof l === 'string' || typeof r === 'string') return this.formatValue(l) + this.formatValue(r);
             return Number(l) + Number(r);
-          case '-': return Number(l) - Number(r);
-          case '*': return Number(l) * Number(r);
+          case '-': return this.number(l) - this.number(r);
+          case '*': return this.number(l) * this.number(r);
           case '/':
-            if (Number(r) === 0) throw new RuntimeErr('Division by zero');
-            return Number(l) / Number(r);
+            if (this.number(r) === 0) throw new RuntimeErr('Division by zero');
+            return this.number(l) / this.number(r);
           case '%':
-            if (Number(r) === 0) throw new RuntimeErr('Division by zero (modulo 0)');
-            return Number(l) % Number(r);
-          case '<':  return Number(l) <  Number(r);
-          case '>':  return Number(l) >  Number(r);
-          case '<=': return Number(l) <= Number(r);
-          case '>=': return Number(l) >= Number(r);
+            if (this.number(r) === 0) throw new RuntimeErr('Division by zero (modulo 0)');
+            return this.number(l) % this.number(r);
+          case '<':  return this.number(l) <  this.number(r);
+          case '>':  return this.number(l) >  this.number(r);
+          case '<=': return this.number(l) <= this.number(r);
+          case '>=': return this.number(l) >= this.number(r);
           case '==': return l === r;
           case '!=': return l !== r;
-          case '&&': return this.truthy(l) && this.truthy(r);
-          case '||': return this.truthy(l) || this.truthy(r);
           case '&':  return Number(l) & Number(r);
           case '|':  return Number(l) | Number(r);
           case '^':  return Number(l) ^ Number(r);
@@ -1172,7 +1267,7 @@ class Interpreter {
         const fn = this.functions.get(expr.name);
         if (!fn) {
           const guess = closest(expr.name, this.functions.keys());
-          const hint = guess ? ` — did you mean '${guess}'?` : '';
+          const hint = guess ? `. Did you mean '${guess}'?` : '';
           throw new RuntimeErr(`there's no task called '${expr.name}'${hint}`);
         }
         if (argVals.length !== fn.params.length) {
@@ -1185,6 +1280,15 @@ class Interpreter {
         return result;
       }
     }
+  }
+
+  // Text only does arithmetic when it is written as a number
+  private number(v: Value): number {
+    const n = Number(v);
+    if (typeof v === 'string' && (v.trim() === '' || Number.isNaN(n))) {
+      throw new RuntimeErr(`can't do arithmetic with the text "${v}"`);
+    }
+    return n;
   }
 
   private callBuiltin(name: string, args: Value[]): Value {
@@ -1208,13 +1312,14 @@ class Interpreter {
       case '__builtin_pow':   return Math.pow(num(0), num(1));
       case '__builtin_max':   return Math.max(num(0), num(1));
       case '__builtin_min':   return Math.min(num(0), num(1));
+      case '__builtin_random': return Math.floor(this.random() * 2147483647);
     }
     throw new RuntimeErr(`Unknown builtin '${name}'`);
   }
 
   private callFunction(fn: FunctionDecl, args: Value[]): Value {
     if (this.depth >= MAX_CALL_DEPTH) {
-      throw new RuntimeErr(`too much recursion — '${fn.name}' went ${MAX_CALL_DEPTH} calls deep without finishing`);
+      throw new RuntimeErr(`too much recursion: '${fn.name}' went ${MAX_CALL_DEPTH} calls deep without finishing`);
     }
     const fnEnv = new Environment(this.globals);
     for (let i = 0; i < fn.params.length; i++) {
@@ -1263,8 +1368,27 @@ class Interpreter {
 // Public entry point
 // ─────────────────────────────────────────────────────────────────────
 
+// What a stopped run is waiting for
+export type Pause =
+  | { kind: 'ask'; name: string; wants: 'a number' | 'text' | 'yes or no' }
+  | { kind: 'wait'; seconds: number };
+
+// mulberry32: small, and the same seed always gives the same numbers
+function seededRandom(seed: number): () => number {
+  let a = Math.trunc(seed) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export interface RunResult {
   success: boolean;
+  // Set when the program stopped to ask or wait; run it again with one more
+  // answer, or with waitsDone one higher
+  pause?: Pause;
   output: string;
   error?: string;
   // Source line the error points at, when known
@@ -1279,6 +1403,12 @@ export interface RunOptions {
   // Called with new output as the program runs, so a long loop shows its
   // lines while it's still going instead of all at the end
   onOutput?: (text: string) => void;
+  onClear?: () => void;
+  // What the user has typed so far, how many waits have passed, and the seed
+  // that keeps random numbers the same from one run to the next
+  answers?: string[];
+  waitsDone?: number;
+  seed?: number;
 }
 
 // Lex + parse only. The code generator uses this to turn a program into
@@ -1295,6 +1425,9 @@ export function runProgram(source: string, opts: RunOptions = {}): RunResult {
     interp.run(program);
     return { success: true, output: outputSoFar() };
   } catch (e) {
+    if (e instanceof PauseSignal) {
+      return { success: true, output: outputSoFar(), pause: e.pause, line: interp.line || undefined };
+    }
     if (e instanceof RuntimeErr) {
       const line = e.line ?? (interp.line || undefined);
       return { success: false, output: outputSoFar(), error: e.message, line };
@@ -1302,7 +1435,7 @@ export function runProgram(source: string, opts: RunOptions = {}): RunResult {
     // A deeply nested program can still exhaust the JS stack before
     // MAX_CALL_DEPTH is reached
     if (e instanceof RangeError) {
-      return { success: false, output: outputSoFar(), error: 'too much recursion — the program ran out of stack', line: interp.line || undefined };
+      return { success: false, output: outputSoFar(), error: 'too much recursion: the program ran out of stack', line: interp.line || undefined };
     }
     return { success: false, output: outputSoFar(), error: (e as Error).message || String(e) };
   }

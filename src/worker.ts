@@ -8,7 +8,7 @@ import { runProgram } from './runtime';
 // worker scope is typed by hand here
 const worker = self as unknown as {
   postMessage(msg: unknown): void;
-  onmessage: ((e: MessageEvent<{ source: string }>) => void) | null;
+  onmessage: ((e: MessageEvent<{ source: string; answers?: string[]; waitsDone?: number; seed?: number }>) => void) | null;
 };
 
 worker.onmessage = (e) => {
@@ -18,6 +18,10 @@ worker.onmessage = (e) => {
     stepLimit: 50_000_000,
     timeLimitMs: 20_000,
     onOutput: (text) => worker.postMessage({ type: 'output', text }),
+    onClear: () => worker.postMessage({ type: 'clear' }),
+    answers: e.data.answers,
+    waitsDone: e.data.waitsDone,
+    seed: e.data.seed,
   });
   worker.postMessage({ type: 'done', result });
 };

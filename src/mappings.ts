@@ -97,9 +97,9 @@ export const DEFAULT_MAPPINGS: LanguageMapping[] = [
   DEF('s-make',   'make X be VALUE',                       'X = VALUE',      'statements', 'Assignment'),
   DEF('s-inc',    'increase X',                            'X = X + 1',      'statements', 'Increment'),
   DEF('s-dec',    'decrease X',                            'X = X - 1',      'statements', 'Decrement'),
-  DEF('s-rem',    'remember X as VALUE',                   'int X = VALUE',  'statements', 'Variable declaration alias'),
+  DEF('s-rem',    'remember X as VALUE',                   'int X = VALUE',  'statements', 'A variable that takes its type from the value'),
   DEF('s-exit',   'stop everything / quit',                'exit(0)',        'statements', 'Immediate exit'),
-  DEF('s-wait',   'wait for N seconds',                    'sleep(N)',       'statements', 'Pause'),
+  DEF('s-wait',   'wait for N seconds',                    'sleep(N)',       'statements', 'Pause the program'),
   DEF('s-clear',  'clear screen',                          'system("clear")', 'statements', 'Clear terminal'),
 
   // Math
@@ -117,8 +117,8 @@ export const DEFAULT_MAPPINGS: LanguageMapping[] = [
   DEF('m-min',    'minimum of A and B / smaller of A and B','min(A, B)',    'math', 'Smaller of two'),
 
   // I/O
-  DEF('i-ask',    'ask for X',                             'scanf("%d", &X)', 'io', 'Read a number from stdin'),
-  DEF('i-read',   'read number into X',                    'scanf("%d", &X)', 'io', 'Read a number from stdin'),
+  DEF('i-ask',    'ask for X',                             'scanf("%d", &X)', 'io', 'Ask the reader for a value'),
+  DEF('i-read',   'read number into X',                    'scanf("%d", &X)', 'io', 'The same as ask for'),
   DEF('i-rand',   'random number',                          'rand()',          'io', 'Random integer'),
   DEF('i-seed',   'seed random with current time',          'srand(time(NULL))', 'io', 'Seed RNG'),
 ];
