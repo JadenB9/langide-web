@@ -313,7 +313,7 @@ done`,
   number score is 1
   show scroe
 done`,
-    error: "Unknown variable 'scroe' — Did you mean 'score'?",
+    error: "Unknown variable 'scroe'. Did you mean 'score'?",
     line: 3,
   },
   {
