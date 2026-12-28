@@ -97,7 +97,5 @@ langide-web/
 
 ## Fonts
 
-`primer-400` and `primer-700` are Latin subsets of Andika, copyright SIL
-International, renamed "LangIDE Primer" because Andika is a reserved name. Atkinson
-Hyperlegible Mono is by the Braille Institute. Both are under the
-[SIL Open Font License 1.1](https://openfontlicense.org).
+IBM Plex Sans, Space Grotesk and JetBrains Mono, under the
+[SIL Open Font License 1.1](https://openfontlicense.org). The license is beside them.

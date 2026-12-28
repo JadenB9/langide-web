@@ -9,5 +9,5 @@
   if (saved === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', saved === 'light' ? '#234f7d' : '#1d2422');
+  if (meta) meta.setAttribute('content', saved === 'light' ? '#ffffff' : '#0a0a0a');
 })();
