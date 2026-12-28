@@ -287,3 +287,6 @@ kbd { font: inherit; }
   .def-list tr { display: grid; grid-template-columns: 1fr; padding: 4px 0 8px; }
   .def-list th, .def-list td, .def-list td:last-child { width: auto; padding: 1px 0; }
 }
+
+/* on a phone the words keep to one row, without their icons */
+@media (max-width: 560px) { body > header button[data-icon]::before { display: none; } }

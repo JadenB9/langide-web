@@ -15,7 +15,8 @@
 
   <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
   <script src="theme.js?v=4"></script>
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="icons.css?v=1" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <header class="cover">
@@ -24,11 +25,11 @@
       <p>A programming language that reads like English</p>
     </div>
     <div class="cover-actions">
-      <button id="programs-btn" type="button">Programs</button>
-      <button id="upload-btn" type="button">Open file</button>
-      <button id="download-btn" type="button">Save file</button>
-      <button id="share-btn" type="button">Share</button>
-      <button id="help-btn" type="button">Keys</button>
+      <button data-icon="folder" id="programs-btn" type="button">Programs</button>
+      <button data-icon="upload" id="upload-btn" type="button">Open file</button>
+      <button data-icon="save" id="download-btn" type="button">Save file</button>
+      <button data-icon="share" id="share-btn" type="button">Share</button>
+      <button data-icon="keyboard" id="help-btn" type="button">Keys</button>
       <button id="theme-btn" type="button">Light</button>
       <input id="file-input" type="file" accept=".txt,.lang,text/plain" hidden />
     </div>
@@ -40,7 +41,7 @@
   <main class="desk">
     <section class="editor-pane" aria-label="Program">
       <div class="bar">
-        <button id="run-btn" type="button" class="run-btn">Run</button>
+        <button data-icon="play" id="run-btn" type="button" class="run-btn">Run</button>
         <span id="key-hint" class="hint keys"></span>
         <span id="save-status" class="hint status" aria-live="polite"></span>
       </div>
@@ -63,8 +64,8 @@
           <h2>Output</h2>
           <span id="run-status" class="hint status" aria-live="polite"></span>
           <span class="push"></span>
-          <button id="stop-btn" type="button" class="stop-btn" hidden>Stop</button>
-          <button id="clear-btn" type="button" class="link-btn">Clear</button>
+          <button data-icon="stop" id="stop-btn" type="button" class="stop-btn" hidden>Stop</button>
+          <button data-icon="eraser" id="clear-btn" type="button" class="link-btn">Clear</button>
         </div>
         <div id="output-pane" role="log" aria-live="polite" aria-label="Output" tabindex="0"></div>
         <details id="sentence" class="sentence" open>
@@ -83,8 +84,8 @@
           </div>
           <span class="push"></span>
           <span id="code-status" class="hint status" aria-live="polite"></span>
-          <button id="copy-code-btn" type="button" class="link-btn">Copy</button>
-          <button id="download-code-btn" type="button" class="link-btn">Download</button>
+          <button data-icon="copy" id="copy-code-btn" type="button" class="link-btn">Copy</button>
+          <button data-icon="download" id="download-code-btn" type="button" class="link-btn">Download</button>
         </div>
         <pre id="code-pane-body" tabindex="0"></pre>
       </section>
@@ -100,7 +101,7 @@
           <option value="all">All kinds</option>
         </select>
         <label class="check"><input type="checkbox" id="defaults-toggle" /> Built-in phrases</label>
-        <button id="reset-mappings-btn" type="button" class="link-btn" hidden>Delete all of mine</button>
+        <button data-icon="remove" id="reset-mappings-btn" type="button" class="link-btn" hidden>Delete all of mine</button>
         <span id="def-count" class="def-count"></span>
       </div>
     </div>
@@ -134,7 +135,7 @@
       <p>The whole program is inside the link, so nothing is uploaded. Whoever opens it gets what is in the editor now.</p>
       <div class="dialog-row">
         <input id="share-url" type="text" readonly aria-label="Share link" />
-        <button id="share-copy-btn" type="button">Copy</button>
+        <button data-icon="copy" id="share-copy-btn" type="button">Copy</button>
       </div>
       <p id="share-status" class="dialog-status" aria-live="polite"></p>
       <div class="dialog-actions"><button type="submit">Close</button></div>
