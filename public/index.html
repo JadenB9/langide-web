@@ -16,7 +16,7 @@
   <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
   <script src="theme.js?v=5"></script>
   <link rel="stylesheet" href="icons.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
   <header class="cover">
@@ -96,7 +96,7 @@
     <div class="def-head">
       <h2 id="def-title">Definitions</h2>
       <div class="def-controls">
-        <input id="search-input" type="search" placeholder="Search the phrases" aria-label="Search the phrases" />
+        <input id="search-input" type="search" placeholder="Search the phrases" aria-label="Search the phrases" autocapitalize="off" autocorrect="off" enterkeyhint="search" />
         <select id="category-filter" aria-label="Kind of phrase">
           <option value="all">All kinds</option>
         </select>
@@ -106,10 +106,10 @@
       </div>
     </div>
     <div class="def-add-row">
-      <p class="def-intro">Every phrase the language knows and what it is in C. Click one to use it, or add your own: NAME and VALUE stand for anything.</p>
+      <p class="def-intro">Every phrase the language knows and what it is in C. <span class="by-mouse">Click</span><span class="by-finger">Tap</span> one to use it, or add your own: NAME and VALUE stand for anything.</p>
       <form id="def-add" class="def-add">
-        <label>Your phrase <input id="new-custom" type="text" placeholder="let NAME = VALUE" autocomplete="off" /></label>
-        <label>What it means <input id="new-equiv" type="text" placeholder="number NAME is VALUE" autocomplete="off" /></label>
+        <label>Your phrase <input id="new-custom" type="text" placeholder="let NAME = VALUE" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="done" /></label>
+        <label>What it means <input id="new-equiv" type="text" placeholder="number NAME is VALUE" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="done" /></label>
         <label>Kind <select id="new-category"></select></label>
         <button id="add-mapping-btn" type="submit">Add</button>
         <span id="def-add-msg" class="def-add-msg" role="status"></span>
@@ -150,6 +150,6 @@
     </form>
   </dialog>
 
-  <script src="langide.js?v=4" defer></script>
+  <script src="langide.js?v=5" defer></script>
 </body>
 </html>

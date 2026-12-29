@@ -116,6 +116,7 @@ h1, h2 { color: var(--bright); font-weight: 700; font-size: 15px; }
   overflow: hidden;
   text-align: right;
   color: var(--soft);
+  -webkit-user-select: none;
   user-select: none;
 }
 .gutter .err { color: var(--err); font-weight: 700; }
@@ -237,6 +238,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
   margin: auto;
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   padding: 22px 24px;
   background: var(--bg);
   color: var(--ink);
@@ -259,6 +261,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
 kbd { font: inherit; }
 
 @media (pointer: coarse) { .keys { display: none; } }
+.by-finger { display: none; }
 
 @media (max-width: 1000px) { .def-list { columns: 1; } .title p { display: none; } }
 
@@ -268,7 +271,7 @@ kbd { font: inherit; }
   .cover-actions button { min-height: 40px; }
   .title p { display: none; }
   .desk, .code-open .desk { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; }
-  .editor-wrap { height: 46vh; min-height: 270px; flex: none; }
+  .editor-wrap { height: 46vh; height: 46svh; min-height: 270px; flex: none; }
   .right-col { border-left: 0; border-top: 1px solid var(--rule); }
   .bar { padding: 4px 16px; }
   .link-note { padding: 8px 16px; }
@@ -294,6 +297,33 @@ kbd { font: inherit; }
   .def-list tr { display: grid; grid-template-columns: 1fr; padding: 4px 0 8px; }
   .def-list th, .def-list td, .def-list td:last-child { width: auto; padding: 1px 0; }
 }
+
+/* FINGERS: an iPhone upright and sideways */
+@media (pointer: coarse) {
+  .by-mouse { display: none; }
+  .by-finger { display: inline; }
+  .type, .gutter { font-size: 16px; line-height: 25px; }   /* both layers together, or the colors slip off the letters */
+  input[type="text"], input[type="search"], select { min-height: 44px; font-size: 16px; }
+  .cover-actions button:not(#theme-btn), .link-btn, .phrase, .run-btn, .stop-btn, .seg-btn, .sentence summary, .def-controls .check, .show-code,
+  .def-add button, .dialog button, .dialog button[type="submit"], .dialog-row button, .ask button { min-width: 44px; min-height: 44px; }
+  .cover a.j4-back.j4-back { min-height: 44px; padding: 12px 0; }
+  .sentence summary { padding: 11px 0; }
+  .show-code { display: flex; align-items: center; gap: 4px; padding-block: 0; }
+  .def-controls .check { display: flex; align-items: center; }
+  input[type="checkbox"] { width: 20px; height: 20px; }
+  .ac-item { align-items: center; min-height: 44px; }
+  .autocomplete { max-height: 180px; }
+  .autocomplete, .dialog, #output-pane { overscroll-behavior: contain; }
+  .ask input { flex: 1; max-width: 220px; }
+  .dialog-actions { position: sticky; bottom: -22px; margin-bottom: -22px; padding: 8px 0 14px; background: var(--bg); }
+
+  /* the keyboard is up and a program is being typed: the editor and Run, nothing else */
+  body.typing .editor-pane { position: fixed; z-index: 10; left: 0; right: 0; top: var(--seen-top); height: var(--seen); background: var(--bg); }
+  body.typing .editor-wrap { height: auto; min-height: 0; flex: 1; }
+  body.typing .desk { padding-top: 46vh; }
+  body.typing .gutter { padding-bottom: 6px; }
+}
+@media (pointer: coarse) and (max-width: 900px) { #help-btn { display: none; } }
 
 /* on a phone the words keep to one row, without their icons */
 @media (max-width: 560px) { body > header button[data-icon]::before { display: none; } }

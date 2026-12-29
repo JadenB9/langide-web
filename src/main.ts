@@ -27,6 +27,7 @@ const PREVIOUS_KEY      = 'langide-web.previous.v1'; // own work replaced by a l
 const DIAGRAM_KEY       = 'langide-web.diagram';
 const THEME_KEY         = 'theme'; // shared with the rest of j4den.com
 
+const FINGERS = matchMedia('(pointer: coarse)');
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SHIFT = IS_MAC ? '⇧' : 'Shift+';
@@ -250,9 +251,16 @@ function pauseRun(now: Session, pause: Pause): void {
     return;
   }
   setRunning(true, 'Waiting for you');
-  const input = el('input', { type: 'text', id: 'ask-input', autocomplete: 'off', autocapitalize: 'off', inputmode: pause.wants === 'a number' ? 'decimal' : 'text', 'aria-describedby': 'ask-hint' });
+  const input = el('input', { type: 'text', id: 'ask-input', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', enterkeyhint: 'go', inputmode: pause.wants === 'a number' ? 'decimal' : 'text', 'aria-describedby': 'ask-hint' });
   const hint = el('span', { id: 'ask-hint', class: 'out-note' }, pause.wants);
   const form = el('form', { class: 'ask' }, el('label', { for: 'ask-input' }, pause.name), input, el('button', { type: 'submit' }, 'Enter'), hint);
+  // a phone's number keys have no minus
+  if (pause.wants === 'a number' && FINGERS.matches) {
+    const minus = el('button', { type: 'button', 'aria-label': 'Minus' }, '\u2212');
+    minus.addEventListener('mousedown', (e) => e.preventDefault());
+    minus.addEventListener('click', () => { input.value = input.value.startsWith('-') ? input.value.slice(1) : '-' + input.value; input.focus(); });
+    input.after(minus);
+  }
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const typed = input.value.trim();
@@ -655,7 +663,17 @@ function updateAutocomplete(): void {
   const padTop = parseFloat(getComputedStyle(editor).paddingTop);
   const padLeft = parseFloat(getComputedStyle(editor).paddingLeft);
   let top = padTop + (lineIdx + 1) * lineHeightOf(editor) - editor.scrollTop;
-  if (top + list.offsetHeight > editor.clientHeight) top = Math.max(0, top - lineHeightOf(editor) - list.offsetHeight - 2);
+  // above the line if there is no room under it, and never over what is being typed
+  list.style.maxHeight = '';
+  const under = editor.clientHeight - top, over = top - lineHeightOf(editor) - 2;
+  if (list.offsetHeight > under) {
+    if (over > under) {
+      list.style.maxHeight = Math.min(list.offsetHeight, over) + 'px';
+      top = over - list.offsetHeight;
+    } else {
+      list.style.maxHeight = under + 'px';
+    }
+  }
   const left = padLeft + widthOf(before) - editor.scrollLeft;
   const maxLeft = Math.max(0, editor.clientWidth - list.offsetWidth - 4);
   list.style.top = top + 'px';
@@ -722,17 +740,29 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+// Safari only lets a page copy inside the tap itself, so text that is still being made goes in as a promise
+async function copyLater(text: Promise<string>): Promise<boolean> {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then(t => new Blob([t], { type: 'text/plain' })) })]);
+    return true;
+  } catch {
+    return copyText(await text);
+  }
+}
+
 async function share(): Promise<void> {
-  const hash = await encodeShareHash(state.source);
-  const url = location.origin + location.pathname + hash;
+  const link = encodeShareHash(state.source).then(hash => location.origin + location.pathname + hash);
+  const copied = copyLater(link);
+  const url = await link;
+  const hash = url.slice(url.indexOf('#'));
   history.replaceState(null, '', hash);
   const dialog = qs<HTMLDialogElement>('#share-dialog');
   const input = qs<HTMLInputElement>('#share-url');
   const status = qs<HTMLElement>('#share-status');
   input.value = url;
-  status.textContent = (await copyText(url)) ? 'Copied to your clipboard.' : '';
+  status.textContent = (await copied) ? 'Copied to your clipboard.' : '';
   dialog.showModal();
-  input.select();
+  if (!FINGERS.matches) input.select();
 }
 
 function downloadText(filename: string, text: string): void {
@@ -942,6 +972,32 @@ function openPrograms(): void {
   qs<HTMLDialogElement>('#programs-dialog').showModal();
 }
 
+// An iPhone's keyboard lies over the page instead of making it smaller. While a program is
+// being typed the editor fills just the part above it (body.typing in styles.css).
+function followKeyboard(): void {
+  const seen = window.visualViewport;
+  if (!seen || !FINGERS.matches) return;
+  const editor = qs<HTMLTextAreaElement>('#editor');
+  let width = 0, full = 0;
+  const look = () => {
+    if (seen.scale > 1.05) return;
+    if (Math.round(seen.width) !== width) { width = Math.round(seen.width); full = 0; }
+    full = Math.max(full, seen.height, document.documentElement.clientHeight);
+    const typing = full - seen.height > 140 && document.activeElement === editor;
+    const was = document.body.classList.contains('typing');
+    document.body.style.setProperty('--seen', seen.height + 'px');
+    document.body.style.setProperty('--seen-top', seen.offsetTop + 'px');
+    document.body.classList.toggle('typing', typing);
+    if (typing && !was) {
+      const line = editor.value.slice(0, editor.selectionStart).split('\n').length;
+      const y = line * lineHeightOf(editor);
+      if (y > editor.scrollTop + editor.clientHeight - 10 || y < editor.scrollTop + 20) editor.scrollTop = Math.max(0, y - editor.clientHeight / 2);
+    }
+  };
+  for (const type of ['resize', 'scroll']) seen.addEventListener(type, look);
+  for (const type of ['focusin', 'focusout']) document.addEventListener(type, () => setTimeout(look, 60));
+}
+
 // Initial mount
 
 const SHORTCUTS: [string, string][] = [
@@ -1024,6 +1080,7 @@ async function mount(): Promise<void> {
     closeAutocomplete();
   });
   editor.addEventListener('keydown', handleEditorKeys);
+  followKeyboard();
   editor.addEventListener('blur', closeAutocomplete);
   editor.addEventListener('click', closeAutocomplete);
   // Don't lose a pending autosave when the tab closes
@@ -1050,7 +1107,14 @@ async function mount(): Promise<void> {
 
   // Run / stop / clear
   const runBtn = qs<HTMLButtonElement>('#run-btn');
-  runBtn.addEventListener('click', () => run());
+  runBtn.addEventListener('click', () => {
+    // on a phone the keyboard goes, so that what the program shows can be seen
+    if (FINGERS.matches) {
+      editor.blur();
+      setTimeout(() => qs<HTMLElement>('.output-pane-wrap .bar').scrollIntoView({ block: 'nearest' }), 350);
+    }
+    run();
+  });
   qs<HTMLButtonElement>('#stop-btn').addEventListener('click', () => stopRun(true));
   qs<HTMLButtonElement>('#clear-btn').addEventListener('click', () => {
     stopRun(false);
