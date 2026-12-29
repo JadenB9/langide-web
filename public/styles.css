@@ -13,18 +13,18 @@
   --display: "Space Grotesk", "Plex Sans", "Segoe UI", system-ui, sans-serif;
   --radius: 6px;
   color-scheme: dark;
-  --bg: #0a0a0a;
-  --panel: #121212;
-  --pick: #1c1c1c;
-  --rule: #262626;
-  --edge: #454545;
-  --ink: #cfcfcf;
-  --bright: #fafafa;
-  --soft: #949494;
+  --bg: #181a1b;
+  --panel: #1d2021;
+  --pick: #25292a;
+  --rule: #363b3d;
+  --edge: #575e61;
+  --ink: #cac5be;
+  --bright: #e8e5e1;
+  --soft: #a9a297;
   --word: #8ab4e0;
   --text: #93c48e;
   --num: #d8a878;
-  --note: #858585;
+  --note: #a09a90;
   --ok: #5fbf6a;
   --err: #f0705f;
 }
@@ -45,6 +45,13 @@
   --note: #6b6b6b;
   --ok: #1f7a2e;
   --err: #b32614;
+}
+/* the third choice of the switch: black instead of gray */
+@media screen {
+  :root[data-shade="black"]:not([data-theme="light"]) {
+    --bg: #0a0a0a; --panel: #121212; --pick: #1c1c1c; --rule: #262626; --edge: #454545;
+    --ink: #cfcfcf; --bright: #fafafa; --soft: #949494; --note: #858585;
+  }
 }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
