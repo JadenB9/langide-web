@@ -778,7 +778,7 @@ function toggleTheme(): void {
   const next = isLight() ? 'dark' : 'light';
   if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'light' ? '#234f7d' : '#1d2422');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'light' ? '#ffffff' : '#0a0a0a');
   writeStorage(THEME_KEY, next);
   renderThemeButton();
 }
