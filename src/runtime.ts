@@ -354,6 +354,7 @@ class Parser {
   private pos = 0;
   // What each variable seen so far holds, and what each task gives back
   private types = new Map<string, string>();
+  private before: [string, string | undefined][] = [];   // what `types` said before each entry
   private gives = new Map<string, string>();
 
   constructor(tokens: Token[]) {
@@ -394,8 +395,18 @@ class Parser {
   }
 
   private declared(name: string, type: string): string {
+    this.before.push([name, this.types.get(name)]);
     this.types.set(name, type);
     return type;
+  }
+
+  // At the end of a task: its own variables are gone, and a global they hid counts again
+  private forget(mark: number): void {
+    while (this.before.length > mark) {
+      const [name, type] = this.before.pop()!;
+      if (type) this.types.set(name, type);
+      else this.types.delete(name);
+    }
   }
 
   parse(): Program {
@@ -417,6 +428,7 @@ class Parser {
     this.expectKw('task');
     const name = this.expectIdent();
     const params: { type: string; name: string }[] = [];
+    const mark = this.before.length;
     let returnType = 'int';
 
     if (this.matchKw('taking')) {
@@ -435,6 +447,7 @@ class Parser {
 
     this.expectKw('does');
     const body = this.parseBlock(`task ${name}`, line);
+    this.forget(mark);
 
     return { name, line, params, returnType, body };
   }

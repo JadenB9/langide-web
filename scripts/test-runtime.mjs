@@ -762,6 +762,21 @@ task main does
   remember v as w
   show v
 done` },
+  { name: 'remember a global that another task hides', code: `number n is 3
+talking w is "Jo"
+task other does
+  number w is 4
+  talking n is "x"
+  show n
+  show w
+done
+task main does
+  call other
+  remember m as n
+  show m
+  remember v as w
+  show v
+done` },
   { name: 'text joined to numbers', code: `task main does
   talking who is "Ada"
   number age is 36
