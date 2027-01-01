@@ -1,9 +1,11 @@
 // Copies the built dist/ directory into j4den.com's frontend/public/langide/.
 // Run via `npm run deploy:j4den` from the langide-web root.
 //
-// Idempotent: wipes the target langide/ directory and re-copies fresh.
+// The site keeps the three typefaces once, in /fonts/, so this copy leaves fonts/ out and points
+// there. Text files get plain line ends, whatever the checkout here uses. What the build no
+// longer makes is removed from the target.
 
-import { cp, rm, mkdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,11 +38,15 @@ async function main() {
       continue;
     }
 
-    if (existsSync(target)) {
-      await rm(target, { recursive: true, force: true });
-    }
     await mkdir(target, { recursive: true });
-    await cp(dist, target, { recursive: true });
+    const files = (await readdir(dist, { withFileTypes: true })).filter(f => f.isFile()).map(f => f.name);
+    for (const name of files) {
+      const text = await readFile(path.join(dist, name), 'utf8');
+      await writeFile(path.join(target, name), text.replace(/\r\n/g, '\n').replaceAll('"fonts/', '"/fonts/'));
+    }
+    for (const name of await readdir(target)) {
+      if (!files.includes(name)) await rm(path.join(target, name), { recursive: true });
+    }
     console.log(`[deploy] copied dist/ → ${target}`);
   }
 }
