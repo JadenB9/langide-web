@@ -15,6 +15,12 @@ npm run deploy:j4den  # → ../j4den/frontend/public/langide/
 npm run deploy:j4den -- --target <dir>   # copy somewhere else instead
 ```
 
+The site has the typefaces once, in `/fonts/`, so the copy leaves `fonts/` out and
+points there. Nothing else differs: whatever is changed in the site's copy has to be
+changed here too, or the next copy takes it back. After a change to `styles.css`,
+`theme.js`, `langide.js` or the worker, raise its `?v=` number (the worker's is in
+`src/main.ts`).
+
 Serve `dist/` from any static host (opening `index.html` straight from
 disk works for everything except the worker, which some browsers refuse
 on `file://`; the program then runs on the main thread instead).
@@ -30,10 +36,13 @@ on `file://`; the program then runs on the main thread instead).
   pause halfway, so a program that asks stops, and is run again from the top with
   the answers so far and the same random numbers.
 - **Stop**: programs run in a worker, so Stop (or Esc) always works. One that
-  never ends is cut off after 20 seconds.
+  never ends is cut off after 20 seconds, and so is one that writes more than
+  10,000 lines or a million characters, or builds a text longer than that.
 - **In C, Python or JavaScript**: made from the parsed program as you type. The
   tests compile and run the translation of every example with `cc` or `gcc`,
-  Python and Node, and compare what they print.
+  Python and Node, and compare what they print. Python's `%` takes the sign of
+  the right side, so `-7 modulo 3` is 2 there and -1 everywhere else. JavaScript
+  and Python also print more digits of a fraction.
 - **This line as a sentence**: the line with the cursor, drawn as a grammar
   diagram (Reed and Kellogg's kind, from 1877).
 - **Errors** name the line, mark it in the editor and guess at typos.

@@ -101,6 +101,12 @@ const MULTI_WORD: [string, string][] = [
   ['ask for',                    'ask_for'],
   ['greater than or equal to',   'greater_than_or_equal_to'],
   ['less than or equal to',      'less_than_or_equal_to'],
+  ['is greater than or equal to', 'greater_than_or_equal_to'],
+  ['is less than or equal to',   'less_than_or_equal_to'],
+  ['is greater than',            'greater_than'],
+  ['is less than',               'less_than'],
+  ['is at least',                'at_least'],
+  ['is at most',                 'at_most'],
   ['is not equal to',            'is_not_equal_to'],
   ['to the power of',            'to_the_power_of'],
   ['absolute value of',          'absolute_value_of'],
@@ -343,22 +349,53 @@ export interface Program {
 // Parser
 // ─────────────────────────────────────────────────────────────────────
 
-// `remember` doesn't name a type, so it takes the one its value shows
-function literalType(e: Expr): string {
-  if (e.kind === 'str') return 'string';
-  if (e.kind === 'bool') return 'bool';
-  if (e.kind === 'num') return Number.isInteger(e.value) ? 'int' : 'double';
-  if (e.kind === 'binary' && e.op === '+' && (literalType(e.left) === 'string' || literalType(e.right) === 'string')) return 'string';
-  return 'int';
-}
-
 class Parser {
   private tokens: Token[];
   private pos = 0;
+  // What each variable seen so far holds, and what each task gives back
+  private types = new Map<string, string>();
+  private gives = new Map<string, string>();
 
   constructor(tokens: Token[]) {
     // Drop newline tokens — natural English doesn't use them as structure.
     this.tokens = tokens.filter(t => t.kind !== 'NEWLINE');
+    this.tokens.forEach((t, i) => {
+      if (t.kind !== 'KW' || t.value !== 'task') return;
+      let does = i + 1;
+      while (does < this.tokens.length && !(this.tokens[does].kind === 'KW' && /^(does|task)$/.test(this.tokens[does].value))) does++;
+      if (this.tokens[does - 2]?.value !== 'gives') return;
+      const type = { number: 'int', decimal: 'float', precise_decimal: 'double', truth: 'bool', talking: 'string' }[this.tokens[does - 1].value];
+      if (type) this.gives.set(this.tokens[i + 1].value, type);
+    });
+  }
+
+  // `remember` doesn't name a type, so it takes the one its value has
+  private typeOf(e: Expr): string {
+    switch (e.kind) {
+      case 'str': return 'string';
+      case 'bool': return 'bool';
+      case 'num': return Number.isInteger(e.value) ? 'int' : 'double';
+      case 'ident': return this.types.get(e.name) ?? 'int';
+      case 'unary': return 'int';
+      case 'call': {
+        if (!e.name.startsWith('__builtin_')) return this.gives.get(e.name) ?? 'int';
+        const name = e.name.slice('__builtin_'.length);
+        if (['floor', 'ceil', 'round', 'random'].includes(name)) return 'int';
+        if (['abs', 'max', 'min', 'pow'].includes(name)) return e.args.every(a => this.typeOf(a) === 'int') ? 'int' : 'double';
+        return 'double';
+      }
+      case 'binary': {
+        if (['==', '!=', '<', '>', '<=', '>=', '&&', '||'].includes(e.op)) return 'bool';
+        const sides = [this.typeOf(e.left), this.typeOf(e.right)];
+        if (e.op === '+' && sides.includes('string')) return 'string';
+        return e.op === '/' || sides.includes('double') || sides.includes('float') ? 'double' : 'int';
+      }
+    }
+  }
+
+  private declared(name: string, type: string): string {
+    this.types.set(name, type);
+    return type;
   }
 
   parse(): Program {
@@ -386,7 +423,7 @@ class Parser {
       while (true) {
         const type = this.parseType();
         const paramName = this.expectIdent();
-        params.push({ type, name: paramName });
+        params.push({ type: this.declared(paramName, type), name: paramName });
         if (!this.matchKw('and')) break;
       }
     }
@@ -442,7 +479,7 @@ class Parser {
       const name = this.expectIdent();
       let init: Expr | null = null;
       if (this.matchKw('is')) init = this.parseExpression();
-      return { kind: 'varDecl', type, name, init };
+      return { kind: 'varDecl', type: this.declared(name, type), name, init };
     }
 
     // Special-case string decl: `talking X quotes TEXT ends quote` OR
@@ -455,14 +492,14 @@ class Parser {
       if (this.matchKw('is') || this.peek().kind === 'STRING') {
         init = this.parseExpression();
       }
-      return { kind: 'varDecl', type: 'string', name, init };
+      return { kind: 'varDecl', type: this.declared(name, 'string'), name, init };
     }
 
     if (this.matchKw('remember')) {
       const name = this.expectIdent();
       this.matchKw('as');
       const init = this.parseExpression();
-      return { kind: 'varDecl', type: literalType(init), name, init };
+      return { kind: 'varDecl', type: this.declared(name, this.typeOf(init)), name, init };
     }
 
     if (this.matchKw('make')) {
@@ -508,6 +545,7 @@ class Parser {
       }
       if (this.matchKw('for')) {
         const varName = this.expectIdent();
+        this.declared(varName, 'int');
         this.expectKw('from');
         const start = this.parseExpression();
         this.expectKw('to');
@@ -932,6 +970,8 @@ class ReturnSignal { constructor(public value: Value | null) {} }
 
 const MAX_CALL_DEPTH = 500;
 const MAX_OUTPUT_LINES = 10_000;
+// Text that doubles in a loop would otherwise fill the memory within a few dozen passes
+const MAX_TEXT = 1_000_000;
 
 // Words a statement can start with, for "did you mean" on a typo
 const STATEMENT_WORDS = [
@@ -1020,6 +1060,8 @@ class Interpreter {
   private deadline: number;
   private onOutput: ((text: string) => void) | undefined;
   private flushed = 0;      // how many output lines have been sent so far
+  private written = 0;      // characters in `output`
+  private cleared = false;  // the screen was cleared since the last flush
   private lastFlush = 0;
   private onClear: (() => void) | undefined;
   private answers: string[];
@@ -1038,6 +1080,11 @@ class Interpreter {
 
   // Send any output lines the UI hasn't seen yet
   flush(): void {
+    if (this.cleared) {
+      this.cleared = false;
+      this.lastFlush = Date.now();
+      this.onClear?.();
+    }
     if (!this.onOutput || this.flushed >= this.output.length) return;
     this.onOutput(this.output.slice(this.flushed).map(o => o + '\n').join(''));
     this.flushed = this.output.length;
@@ -1100,7 +1147,12 @@ class Interpreter {
         if (this.output.length >= MAX_OUTPUT_LINES) {
           throw new RuntimeErr(`stopped after ${MAX_OUTPUT_LINES.toLocaleString('en-US')} lines of output (is there a loop that never ends?)`);
         }
-        this.output.push(this.formatValue(v));
+        const text = this.formatValue(v);
+        this.written += text.length;
+        if (this.written > MAX_TEXT) {
+          throw new RuntimeErr(`stopped after ${MAX_TEXT.toLocaleString('en-US')} characters of output`);
+        }
+        this.output.push(text);
         return;
       }
       case 'if': {
@@ -1165,9 +1217,11 @@ class Interpreter {
         throw new PauseSignal({ kind: 'wait', seconds: Math.min(Math.max(s, 0), 3600) });
       }
       case 'clear':
+        // The page hears of it with the next flush: a loop that clears on every pass would bury it in messages
         this.output = [];
         this.flushed = 0;
-        this.onClear?.();
+        this.written = 0;
+        this.cleared = true;
         return;
       case 'seed': {
         const v = stmt.value ? this.evalExpr(stmt.value, env) : null;
@@ -1233,7 +1287,13 @@ class Interpreter {
         }
         switch (expr.op) {
           case '+':
-            if (typeof l === 'string' || typeof r === 'string') return this.formatValue(l) + this.formatValue(r);
+            if (typeof l === 'string' || typeof r === 'string') {
+              const text = this.formatValue(l) + this.formatValue(r);
+              if (text.length > MAX_TEXT) {
+                throw new RuntimeErr(`a text got longer than ${MAX_TEXT.toLocaleString('en-US')} characters, so the program was stopped`);
+              }
+              return text;
+            }
             return Number(l) + Number(r);
           case '-': return this.number(l) - this.number(r);
           case '*': return this.number(l) * this.number(r);
@@ -1247,8 +1307,8 @@ class Interpreter {
           case '>':  return this.number(l) >  this.number(r);
           case '<=': return this.number(l) <= this.number(r);
           case '>=': return this.number(l) >= this.number(r);
-          case '==': return l === r;
-          case '!=': return l !== r;
+          case '==': return this.same(l, r);
+          case '!=': return !this.same(l, r);
           case '&':  return Number(l) & Number(r);
           case '|':  return Number(l) | Number(r);
           case '^':  return Number(l) ^ Number(r);
@@ -1280,6 +1340,13 @@ class Interpreter {
         return result;
       }
     }
+  }
+
+  // yes and no are 1 and 0 next to a number, as in C
+  private same(a: Value, b: Value): boolean {
+    if (typeof a === 'boolean' && typeof b === 'number') return Number(a) === b;
+    if (typeof a === 'number' && typeof b === 'boolean') return a === Number(b);
+    return a === b;
   }
 
   // Text only does arithmetic when it is written as a number

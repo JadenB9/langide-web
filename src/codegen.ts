@@ -248,23 +248,23 @@ class Generator {
       }
       case 'for': {
         this.types.set(s.varName, 'int');
-        const from = this.expr(s.start);
-        const to = this.expr(s.end);
+        const name = this.name(s.varName);
+        const from = this.store(s.start, 'int');
         if (this.target === 'python') {
-          return `${ind}for ${this.name(s.varName)} in range(${from}, ${to}):\n` + this.block(s.body);
+          // range() ignores what the body does to the counter; this language doesn't
+          if (this.changedIn(s.body).names.has(s.varName)) {
+            return `${ind}${name} = ${this.wrap(s.start, from, PRECEDENCE['-'])} - 1\n${ind}${name}_end = ${this.expr(s.end)}\n` +
+              `${ind}while ${name} + 1 < ${name}_end:\n${ind}${INDENT}${name} += 1\n` + this.block(s.body);
+          }
+          return `${ind}for ${name} in range(${from}, ${this.wholeEnd(s.end)}):\n` + this.block(s.body);
         }
-        const decl = this.target === 'c' ? 'int' : 'let';
-        return `${ind}for (${decl} ${this.name(s.varName)} = ${from}; ${this.name(s.varName)} < ${to}; ${this.name(s.varName)}++) {\n` +
-          this.block(s.body) + `${ind}}\n`;
+        return this.countedLoop(ind, name, from, s.end, s.body);
       }
-      case 'repeatN': {
-        const count = this.expr(s.count);
+      case 'repeatN':
         if (this.target === 'python') {
-          return `${ind}for _ in range(${count}):\n` + this.block(s.body);
+          return `${ind}for _ in range(${this.wholeEnd(s.count)}):\n` + this.block(s.body);
         }
-        const decl = this.target === 'c' ? 'int' : 'let';
-        return `${ind}for (${decl} _i = 0; _i < ${count}; _i++) {\n` + this.block(s.body) + `${ind}}\n`;
-      }
+        return this.countedLoop(ind, '_i', '0', s.count, s.body);
       case 'loopForever':
         if (this.target === 'python') return `${ind}while True:\n` + this.block(s.body);
         return `${ind}while (${this.target === 'c' ? '1' : 'true'}) {\n` + this.block(s.body) + `${ind}}\n`;
@@ -305,6 +305,51 @@ class Generator {
         return `${ind}srand(${v || 'time(NULL)'});\n`;
       }
     }
+  }
+
+  // The end of a loop is worked out once, before the first pass. When the body could change it,
+  // C and JavaScript need it put aside.
+  private countedLoop(ind: string, name: string, from: string, end: Expr, body: Stmt[]): string {
+    const decl = this.target === 'c' ? 'int' : 'let';
+    const fixed = !this.canChange(end, body);
+    const to = fixed ? this.wrap(end, this.expr(end), PRECEDENCE['<'] + 1) : `${name}_end`;
+    const aside = fixed ? '' : `, ${name}_end = ${this.target === 'c' ? this.wholeEnd(end) : this.expr(end)}`;
+    return `${ind}for (${decl} ${name} = ${from}${aside}; ${name} < ${to}; ${name}++) {\n` + this.block(body) + `${ind}}\n`;
+  }
+
+  // Counting up to 2.5 makes the same passes as counting up to 3
+  private wholeEnd(e: Expr): string {
+    const type = this.inferType(e);
+    if (type !== 'float' && type !== 'double') return this.expr(e);
+    this.usesMath = true;
+    return `${this.target === 'python' ? 'math.' : ''}ceil(${this.expr(e)})`;
+  }
+
+  private canChange(e: Expr, body: Stmt[]): boolean {
+    const { names, calls } = this.changedIn(body);
+    const visit = (x: Expr): boolean => {
+      if (x.kind === 'ident') return names.has(x.name) || (calls && this.globals.has(x.name));
+      if (x.kind === 'binary') return visit(x.left) || visit(x.right);
+      if (x.kind === 'unary') return visit(x.operand);
+      return x.kind === 'call' && (!x.name.startsWith('__builtin_') || x.name === '__builtin_random' || x.args.some(visit));
+    };
+    return visit(e);
+  }
+
+  // The variables a loop body gives a new value, and whether it calls a task (which could change a global)
+  private changedIn(body: Stmt[]): { names: Set<string>; calls: boolean } {
+    const names = new Set<string>();
+    let calls = false;
+    const walk = (x: unknown): void => {
+      if (Array.isArray(x)) return x.forEach(walk);
+      if (!x || typeof x !== 'object') return;
+      const node = x as { kind?: string; name?: string };
+      if ((node.kind === 'assign' || node.kind === 'ask') && node.name) names.add(node.name);
+      if (node.kind === 'call' && !node.name?.startsWith('__builtin_')) calls = true;
+      Object.values(x).forEach(walk);
+    };
+    walk(body);
+    return { names, calls };
   }
 
   private block(body: Stmt[]): string {
@@ -375,7 +420,8 @@ class Generator {
     const value = this.expr(e);
     if (type !== 'int' || this.target === 'c') return value;
     const from = this.inferType(e);
-    if (from === 'int' || from === 'bool' || from === 'string') return value;
+    if (from === 'bool') return this.target === 'python' ? `int(${value})` : `Number(${value})`;
+    if (from === 'int' || from === 'string') return value;
     return this.target === 'python' ? `int(${value})` : `Math.trunc(${value})`;
   }
 
@@ -420,10 +466,13 @@ class Generator {
             return `fmod(${this.expr(e.left)}, ${this.expr(e.right)})`;
           }
         }
+        // true === 1 is never so in JavaScript
+        const mixed = this.target === 'javascript' && (e.op === '==' || e.op === '!=') &&
+          (this.inferType(e.left) === 'bool') !== (this.inferType(e.right) === 'bool');
         const left = this.wrap(e.left, this.expr(e.left), prec);
         // Right side needs parens at equal precedence too: a - (b - c)
         const right = this.wrap(e.right, this.expr(e.right), prec + 1);
-        return `${this.pyStr(e, e.left, left)} ${this.op(e.op)} ${this.pyStr(e, e.right, right)}`;
+        return `${this.pyStr(e, e.left, left)} ${mixed ? e.op : this.op(e.op)} ${this.pyStr(e, e.right, right)}`;
       }
       case 'call':
         return this.call(e);

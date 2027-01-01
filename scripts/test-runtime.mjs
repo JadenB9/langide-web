@@ -10,6 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { deflateRawSync } from 'node:zlib';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,7 +22,7 @@ const root = path.resolve(__dirname, '..');
 const tmp = await mkdtemp(path.join(tmpdir(), 'langide-test-'));
 
 await build({
-  entryPoints: ['runtime', 'examples', 'translator', 'codegen', 'phrases', 'highlight', 'diagram', 'keywords'].map(f => path.join(root, 'src', f + '.ts')),
+  entryPoints: ['runtime', 'examples', 'translator', 'codegen', 'phrases', 'highlight', 'diagram', 'keywords', 'share'].map(f => path.join(root, 'src', f + '.ts')),
   bundle: true,
   format: 'esm',
   platform: 'node',
@@ -459,6 +460,26 @@ done`;
   check('random: same seed, same number', dice === runProgram(src, { seed: 9 }).output && dice !== runProgram(src, { seed: 10 }).output);
   const cleared = runProgram('task main does\n  show 1\n  clear screen\n  show 2\ndone');
   check('clear screen', cleared.output === '2\n', cleared.output);
+  // A page would drown in one message for every pass
+  let clears = 0;
+  runProgram('task main does\n  loop forever do\n    clear screen\n  done\ndone', { stepLimit: 300_000, onOutput: () => {}, onClear: () => { clears++; } });
+  check('clear screen in a loop stays quiet', clears > 0 && clears < 50, String(clears));
+  const doubling = runProgram('task main does\n  talking s is "abcdefgh"\n  loop forever do\n    make s be s plus s\n  done\ndone');
+  check('text cannot grow without end', /longer than 1,000,000 characters/.test(doubling.error) && doubling.line === 4, JSON.stringify(doubling));
+  const flood = runProgram('task main does\n  talking s is "abcdefgh"\n  repeat 13 times do\n    make s be s plus s\n  done\n  loop forever do\n    show s\n  done\ndone');
+  check('neither can the output', /1,000,000 characters of output/.test(flood.error) && flood.output.length < 1_100_000, flood.error);
+  const than = runProgram('task main does\n  number a is 5\n  show a is greater than 4\n  show a is less than 4\n  show a is at least 5\n  show a is at most 4\n  show a is greater than or equal to 6\n  show a is less than or equal to 5\ndone');
+  check('"is" before greater than and the like', than.output === 'true\nfalse\ntrue\nfalse\nfalse\ntrue\n', JSON.stringify(than));
+  const late = runProgram('task main does\n  remember a as call area with 2\n  show a\ndone\ntask area taking decimal r gives decimal does\n  give back 3.14 times r times r\ndone');
+  check('remember a task that comes later', late.output === '12.56\n', JSON.stringify(late));
+
+  const { encodeShareHash, decodeShareHash } = await import(pathToFileURL(path.join(tmp, 'share.js')).href);
+  const program = 'task main does\n  show "h\u00e9llo"\ndone';
+  check('share: there and back', await decodeShareHash(await encodeShareHash(program)) === program);
+  check('share: damaged', await decodeShareHash('#code=AAAA') === null && await decodeShareHash('#code=') === null);
+  const huge = deflateRawSync(Buffer.alloc(50_000_000, 97)).toString('base64url');
+  const before = process.memoryUsage().rss;
+  check('share: a small link that unpacks to a lot', await decodeShareHash('#code=' + huge) === null && process.memoryUsage().rss - before < 60e6);
   for (const target of ['c', 'python', 'javascript']) {
     const code = generate(parseProgram(src), target);
     check('ask/wait/random in ' + target, { c: /scanf\("%d", &a\);[\s\S]*usleep[\s\S]*who = lang_read_line/, python: /a = int\(input\(\)\)[\s\S]*time\.sleep\(2\)[\s\S]*who = input\(\)/, javascript: /a = parseInt\(prompt\(\), 10\)[\s\S]*who = prompt\(\)/ }[target].test(code), code);
@@ -683,6 +704,64 @@ const runners = {
 
 // Programs the examples don't cover, run in all three languages
 const RUN_TOO = [
+  { name: 'the end of a loop is worked out once', code: `task main does
+  number n is 3
+  repeat for i from 0 to n do
+    increase n
+    show i
+  done
+  repeat n times do
+    increase n
+  done
+  show n
+done` },
+  { name: 'a task changes the end of a loop', code: `number n is 2
+task grow does
+  increase n
+done
+task main does
+  repeat for i from 0 to n do
+    call grow
+  done
+  show n
+done` },
+  { name: 'a loop changes its counter', code: `task main does
+  repeat for i from 0 to 10 do
+    if i modulo 3 equals 0 then
+      make i be i plus 1
+      skip to next
+    done
+    show i
+  done
+done` },
+  { name: 'counting to a fraction', code: `task main does
+  number n is 5
+  repeat for i from 0 to n divided by 2 do
+    show i
+  done
+done` },
+  { name: 'yes is 1 next to a number', code: `task main does
+  truth ok is yes
+  number one is ok
+  if ok equals 1 then
+    show one
+  done
+done` },
+  { name: 'remember keeps fractions and text', code: `task area taking decimal r gives decimal does
+  give back 1.5 times r
+done
+task main does
+  remember half as 7 divided by 2
+  show half
+  remember again as half
+  show again
+  show call area with 3
+  remember a as call area with 3
+  show a
+  talking w is "Jo"
+  remember v as w
+  show v
+done` },
   { name: 'text joined to numbers', code: `task main does
   talking who is "Ada"
   number age is 36
