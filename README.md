@@ -106,5 +106,5 @@ langide-web/
 
 ## Fonts
 
-IBM Plex Sans, Space Grotesk and JetBrains Mono, under the
+J4 Sans (IBM Plex Sans, cut down and renamed), Space Grotesk and JetBrains Mono, under the
 [SIL Open Font License 1.1](https://openfontlicense.org). The license is beside them.
