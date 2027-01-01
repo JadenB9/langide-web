@@ -295,6 +295,7 @@ kbd { font: inherit; }
 @media (pointer: coarse) {
   .by-mouse { display: none; }
   .by-finger { display: inline; }
+  .footer a { padding: 12px 0; }
   .type, .gutter { font-size: 16px; line-height: 25px; }   /* both layers together, or the colors slip off the letters */
   input[type="text"], input[type="search"], select { min-height: 44px; font-size: 16px; }
   .cover-actions button:not(#theme-btn), .link-btn, .phrase, .run-btn, .stop-btn, .seg-btn, .sentence summary, .def-controls .check, .show-code,
