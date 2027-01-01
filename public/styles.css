@@ -31,27 +31,20 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --panel: #f6f6f6;
-  --pick: #ececec;
-  --rule: #dcdcdc;
-  --edge: #a3a3a3;
-  --ink: #303030;
-  --bright: #0a0a0a;
-  --soft: #636363;
+  --bg: #f2f1ef;
+  --panel: #faf9f8;
+  --pick: #e6e4e1;
+  --rule: #d7d5d1;
+  --edge: #9f9c96;
+  --ink: #34322f;
+  --bright: #191816;
+  --soft: #5f5b55;
   --word: #1f4f96;
   --text: #1f6b2e;
   --num: #8a4a14;
-  --note: #6b6b6b;
-  --ok: #1f7a2e;
+  --note: #67635c;
+  --ok: #1c7029;
   --err: #b32614;
-}
-/* the third choice of the switch: black instead of gray */
-@media screen {
-  :root[data-shade="black"]:not([data-theme="light"]) {
-    --bg: #0a0a0a; --panel: #121212; --pick: #1c1c1c; --rule: #262626; --edge: #454545;
-    --ink: #cfcfcf; --bright: #fafafa; --soft: #949494; --note: #858585;
-  }
 }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -139,7 +132,7 @@ h1, h2 { color: var(--bright); font-weight: 700; font-size: 15px; }
 }
 #editor.plain { color: var(--ink); }
 #editor::selection { background: var(--edge); color: var(--bright); }
-[data-theme="light"] #editor::selection { background: #cfcfcf; }
+[data-theme="light"] #editor::selection { background: #cdc9c1; }
 .editor-pane:has(#editor:focus-visible) .gutter { box-shadow: inset -1px 0 0 var(--edge); }
 
 .c-word { color: var(--word); }
