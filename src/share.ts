@@ -17,10 +17,28 @@ function fromBase64Url(s: string): Uint8Array {
   return bytes;
 }
 
-async function pipe(bytes: Uint8Array, stream: GenericTransformStream): Promise<Uint8Array> {
-  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>]);
-  const buf = await new Response(blob.stream().pipeThrough(stream)).arrayBuffer();
-  return new Uint8Array(buf);
+// The longest program a link may hold, unpacked. A few thousand characters of address can
+// otherwise unpack to gigabytes.
+export const MAX_SHARED = 1_000_000;
+
+async function pipe(bytes: Uint8Array, stream: GenericTransformStream, limit = Infinity): Promise<Uint8Array> {
+  const reader = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(stream).getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+    if (size > limit) {
+      reader.cancel().catch(() => {});
+      throw new Error('too long');
+    }
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 export async function encodeShareHash(source: string): Promise<string> {
@@ -38,7 +56,7 @@ export async function decodeShareHash(hash: string): Promise<string | null> {
     let bytes = fromBase64Url(m[2]);
     if (m[1] === 'code') {
       if (typeof DecompressionStream === 'undefined') return null;
-      bytes = await pipe(bytes, new DecompressionStream('deflate-raw'));
+      bytes = await pipe(bytes, new DecompressionStream('deflate-raw'), MAX_SHARED);
     }
     return new TextDecoder().decode(bytes);
   } catch {

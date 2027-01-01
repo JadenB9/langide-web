@@ -403,6 +403,10 @@ function renderDiagram(): void {
   if (line === diagrammed) return;
   diagrammed = line;
   box.textContent = '';
+  if (line.length > MAX_LINE) {
+    box.append(el('p', {}, 'This line is too long to draw.'));
+    return;
+  }
   const sentence = parseSentence(applyPhrases(line, state.userMappings));
   if (!sentence) {
     box.append(el('p', {}, explainLine(line)));
@@ -412,7 +416,10 @@ function renderDiagram(): void {
   box.append(drawSentence(sentence, `${style.fontSize} ${style.fontFamily}`));
 }
 
-let gutterLines = 0;
+// A file of nothing but line breaks would otherwise be a million numbers
+const MAX_NUMBERED = 50_000;
+// Longer than this, a line is drawn or completed by nobody
+const MAX_LINE = 400;
 
 function lineHeightOf(editor: HTMLTextAreaElement): number {
   return parseFloat(getComputedStyle(editor).lineHeight) || 20;
@@ -422,15 +429,15 @@ function renderGutter(): void {
   const gutter = qs<HTMLDivElement>('#gutter');
   const editor = qs<HTMLTextAreaElement>('#editor');
   const count = state.source.split('\n').length;
-  if (count !== gutterLines) {
-    gutter.textContent = '';
-    for (let i = 1; i <= count; i++) gutter.append(el('div', {}, String(i)));
-    gutterLines = count;
-  }
+  const numbered = Math.min(count, MAX_NUMBERED);
+  for (let n = gutter.children.length; n > numbered; n--) gutter.lastElementChild!.remove();
+  const more = document.createDocumentFragment();
+  for (let i = gutter.children.length + 1; i <= numbered; i++) more.append(el('div', {}, String(i)));
+  gutter.append(more);
   gutter.querySelector('.err')?.classList.remove('err');
   const hl = qs<HTMLDivElement>('#line-hl');
   if (state.errorLine && state.errorLine <= count) {
-    gutter.children[state.errorLine - 1].classList.add('err');
+    gutter.children[state.errorLine - 1]?.classList.add('err');
     hl.hidden = false;
     hl.style.height = lineHeightOf(editor) + 'px';
   } else {
@@ -616,6 +623,7 @@ function updateAutocomplete(): void {
   if (caret !== editor.selectionEnd) return closeAutocomplete();
   const lineStart = editor.value.lastIndexOf('\n', caret - 1) + 1;
   const before = editor.value.slice(lineStart, caret);
+  if (before.length > MAX_LINE) return closeAutocomplete();
   const after = editor.value[caret];
   if (after && /[A-Za-z0-9_]/.test(after)) return closeAutocomplete();
   if (insideTextOrNote(before)) return closeAutocomplete();
@@ -808,7 +816,7 @@ function toggleTheme(): void {
   const next = isLight() ? 'dark' : 'light';
   if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'light' ? '#ffffff' : '#0a0a0a');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'light' ? '#f2f1ef' : '#181a1b');
   writeStorage(THEME_KEY, next);
   renderThemeButton();
 }
