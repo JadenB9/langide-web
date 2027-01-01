@@ -165,7 +165,7 @@ function getWorker(): Worker | null {
   if (workerBroken || typeof Worker === 'undefined') return null;
   if (!worker) {
     try {
-      worker = new Worker('langide-worker.js?v=3');
+      worker = new Worker('langide-worker.js?v=4');
     } catch {
       workerBroken = true;
       return null;
